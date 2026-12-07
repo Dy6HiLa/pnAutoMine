@@ -4,7 +4,9 @@ import org.bukkit.Location;
 import org.bukkit.World;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
@@ -16,6 +18,8 @@ public final class MineRegion {
     private final int minX, minY, minZ;
     private final int maxX, maxY, maxZ;
     private final List<int[]> blocks;
+    /** Packed positions for O(1) lookups; null when the region is a full cuboid. */
+    private final Set<Long> index;
 
     public MineRegion(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<int[]> blocks) {
         this.minX = minX;
@@ -25,6 +29,21 @@ public final class MineRegion {
         this.maxY = maxY;
         this.maxZ = maxZ;
         this.blocks = blocks;
+
+        long volume = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+        if (!blocks.isEmpty() && volume == blocks.size()) {
+            this.index = null;
+        } else {
+            Set<Long> packed = new HashSet<>(Math.max(16, blocks.size() * 2));
+            for (int[] block : blocks) {
+                packed.add(pack(block[0], block[1], block[2]));
+            }
+            this.index = packed;
+        }
+    }
+
+    private static long pack(int x, int y, int z) {
+        return ((long) x & 0x3FFFFFFL) << 38 | ((long) z & 0x3FFFFFFL) << 12 | ((long) y & 0xFFFL);
     }
 
     /** Creates a region from a bounding box (cuboid). */
@@ -76,12 +95,17 @@ public final class MineRegion {
         if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) {
             return false;
         }
-        for (int[] block : blocks) {
-            if (block[0] == x && block[1] == y && block[2] == z) {
-                return true;
-            }
-        }
-        return false;
+        return index == null || index.contains(pack(x, y, z));
+    }
+
+    /**
+     * Checks whether a position is inside the region's bounding box expanded by the given margins.
+     * Used to detect players standing next to or above the mine, not only inside the exact blocks.
+     */
+    public boolean isNear(int x, int y, int z, int horizontal, int up, int down) {
+        return x >= minX - horizontal && x <= maxX + horizontal
+                && z >= minZ - horizontal && z <= maxZ + horizontal
+                && y >= minY - down && y <= maxY + up;
     }
 
     public boolean containsPlayer(Location location) {

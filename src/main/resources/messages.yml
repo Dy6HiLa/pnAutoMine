@@ -65,6 +65,9 @@ list-empty: "{prefix}&7Нет созданных шахт."
 # Types
 types-header: "{prefix}&bДоступные типы шахт:"
 types-entry: "&8- {display_name} &8(&7{id}&8)"
+types-blocks-header: "{prefix}&bСостав шахты {display_name}&b:"
+types-block-entry: "&8- &f{block} &7- &e{percent}%"
+types-entry-chance: "&8- {display_name} &8(&7{id}&8) &7шанс: &e{chance}%"
 
 # Reload
 reload-success: "{prefix}&aКонфигурация успешно перезагружена!"

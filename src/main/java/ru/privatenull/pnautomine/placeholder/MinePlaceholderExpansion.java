@@ -79,7 +79,7 @@ public final class MinePlaceholderExpansion extends PlaceholderExpansion {
 
         if (params.regionMatches(true, 0, "current_", 0, "current_".length())) {
             String placeholder = params.substring("current_".length()).toLowerCase(Locale.ROOT);
-            Mine currentMine = player == null ? null : plugin.getMineManager().getMineAt(player.getLocation());
+            Mine currentMine = player == null ? null : plugin.getMineManager().getMineForPlayer(player.getLocation());
             if (placeholder.equals("exists")) {
                 return String.valueOf(currentMine != null);
             }

@@ -18,6 +18,7 @@ public final class Mine {
 
     private final String id;
     private String typeName;
+    private String nextTypeName;
     private String displayName;
     private String worldName;
     private MineRegion region;
@@ -50,6 +51,15 @@ public final class Mine {
 
     public void setTypeName(String typeName) {
         this.typeName = typeName;
+    }
+
+    /** Type that the next reset will apply; chosen in advance so it can be shown to players. */
+    public synchronized String getNextTypeName() {
+        return nextTypeName;
+    }
+
+    public synchronized void setNextTypeName(String nextTypeName) {
+        this.nextTypeName = nextTypeName;
     }
 
     public String getDisplayName() {

@@ -13,14 +13,20 @@ public final class MineType {
 
     private final String id;
     private final String displayName;
-    private final Map<Material, Integer> blocks;
-    private final int totalWeight;
+    private final Map<Material, Double> blocks;
+    private final double totalWeight;
+    private final double chance;
 
-    public MineType(String id, String displayName, Map<Material, Integer> blocks) {
+    public MineType(String id, String displayName, Map<Material, Double> blocks) {
+        this(id, displayName, blocks, 1.0);
+    }
+
+    public MineType(String id, String displayName, Map<Material, Double> blocks, double chance) {
         this.id = id;
+        this.chance = chance;
         this.displayName = displayName;
         this.blocks = new LinkedHashMap<>(blocks);
-        this.totalWeight = blocks.values().stream().mapToInt(Integer::intValue).sum();
+        this.totalWeight = blocks.values().stream().mapToDouble(Double::doubleValue).sum();
     }
 
     public String getId() {
@@ -31,17 +37,28 @@ public final class MineType {
         return displayName;
     }
 
-    public Map<Material, Integer> getBlocks() {
+    /** Relative chance of this type being chosen as the next mine type (0 = never chosen randomly). */
+    public double getChance() {
+        return chance;
+    }
+
+    public Map<Material, Double> getBlocks() {
         return blocks;
+    }
+
+    /** Share of this material in the mine in percent (weights are normalised to 100%). */
+    public double getPercent(Material material) {
+        Double weight = blocks.get(material);
+        return weight == null || totalWeight <= 0.0 ? 0.0 : weight * 100.0 / totalWeight;
     }
 
     /**
      * Picks a random block material based on configured weights.
      */
     public Material randomBlock() {
-        if (blocks.isEmpty()) return Material.STONE;
-        int roll = ThreadLocalRandom.current().nextInt(totalWeight);
-        int cumulative = 0;
+        if (blocks.isEmpty() || totalWeight <= 0.0) return Material.STONE;
+        double roll = ThreadLocalRandom.current().nextDouble(totalWeight);
+        double cumulative = 0.0;
         for (var entry : blocks.entrySet()) {
             cumulative += entry.getValue();
             if (roll < cumulative) {

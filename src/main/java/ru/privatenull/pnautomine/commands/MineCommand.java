@@ -45,7 +45,7 @@ public final class MineCommand implements CommandExecutor {
             case "setspawn", "settp" -> handleSetSpawn(sender, args);
             case "sethologram", "setholo" -> handleSetHologram(sender, args);
             case "reload" -> handleReload(sender);
-            case "types" -> handleTypes(sender);
+            case "types" -> handleTypes(sender, args);
             default -> sender.sendMessage(msg.get("unknown-command"));
         }
 
@@ -304,14 +304,32 @@ public final class MineCommand implements CommandExecutor {
         sender.sendMessage(plugin.getMessages().get("reload-success"));
     }
 
-    private void handleTypes(CommandSender sender) {
+    private void handleTypes(CommandSender sender, String[] args) {
         MessagesConfig msg = plugin.getMessages();
+        if (args.length >= 2) {
+            MineType type = plugin.getMineTypes().getType(args[1].toLowerCase());
+            if (type == null) {
+                sender.sendMessage(msg.get("create-invalid-type", "type", args[1]));
+                return;
+            }
+            sender.sendMessage(msg.get("types-blocks-header", "display_name", ColorUtil.colorize(type.getDisplayName())));
+            type.getBlocks().keySet().stream()
+                    .sorted((a, c) -> Double.compare(type.getPercent(c), type.getPercent(a)))
+                    .forEach(material -> sender.sendMessage(msg.get("types-block-entry",
+                            "block", material.name(),
+                            "percent", String.format(java.util.Locale.ROOT, "%.1f", type.getPercent(material)))));
+            return;
+        }
+
         sender.sendMessage(msg.get("types-header"));
 
+        var chances = plugin.getMineTypes().getChances();
         for (MineType type : plugin.getMineTypes().getAllTypes()) {
-            sender.sendMessage(msg.get("types-entry",
+            double percent = ru.privatenull.pnautomine.mine.MineTypeSelector.percent(chances, type.getId());
+            sender.sendMessage(msg.get("types-entry-chance",
                     "display_name", ColorUtil.colorize(type.getDisplayName()),
-                    "id", type.getId()));
+                    "id", type.getId(),
+                    "chance", String.format(java.util.Locale.ROOT, "%.1f", percent)));
         }
     }
 }

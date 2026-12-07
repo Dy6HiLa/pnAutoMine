@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 
 public final class MineManager {
@@ -44,6 +45,12 @@ public final class MineManager {
             try {
                 Mine mine = loadMine(file);
                 if (mine != null) {
+                    boolean hadNextType = mine.getNextTypeName() != null
+                            && plugin.getMineTypes().hasType(mine.getNextTypeName());
+                    getNextType(mine);
+                    if (!hadNextType && mine.getNextTypeName() != null) {
+                        saveMine(mine);
+                    }
                     mines.put(mine.getId(), mine);
                     plugin.getLogger().info("Загружена шахта: " + mine.getId());
                 }
@@ -63,6 +70,7 @@ public final class MineManager {
 
         Mine mine = new Mine(id);
         mine.setTypeName(config.getString("type", "normal"));
+        mine.setNextTypeName(config.getString("next-type"));
         mine.setDisplayName(config.getString("display-name", id));
         mine.setWorldName(config.getString("world", "world"));
 
@@ -104,6 +112,9 @@ public final class MineManager {
 
         config.set("id", mine.getId());
         config.set("type", mine.getTypeName());
+        if (mine.getNextTypeName() != null) {
+            config.set("next-type", mine.getNextTypeName());
+        }
         config.set("display-name", mine.getDisplayName());
         config.set("world", mine.getWorldName());
         config.set("reset-interval", mine.getResetInterval());
@@ -152,8 +163,10 @@ public final class MineManager {
         mine.setResetSound(plugin.getConfig().getString("defaults.reset-sound", "ENTITY_EXPERIENCE_ORB_PICKUP"));
 
         mines.put(id, mine);
+        getNextType(mine);
         saveMine(mine);
-        resetMine(mine);
+        // The mine is filled with the type the admin asked for; progression starts from the next reset.
+        resetMine(mine, false);
         syncHolograms();
         return mine;
     }
@@ -172,7 +185,15 @@ public final class MineManager {
     }
 
     public void resetMine(Mine mine) {
-        MineType type = resolveResetType(mine);
+        resetMine(mine, true);
+    }
+
+    /**
+     * @param advanceType when true the mine switches to its pre-selected next type, otherwise
+     *                    it is refilled with its current type
+     */
+    public void resetMine(Mine mine, boolean advanceType) {
+        MineType type = resolveResetType(mine, advanceType);
         if (type == null) {
             plugin.getLogger().warning("Тип шахты не найден: " + mine.getTypeName());
             return;
@@ -297,28 +318,63 @@ public final class MineManager {
         }
     }
 
-    private MineType resolveResetType(Mine mine) {
+    private MineType resolveResetType(Mine mine, boolean advance) {
         MineType currentType = plugin.getMineTypes().getType(mine.getTypeName());
-        if (currentType == null) {
-            return null;
-        }
+        if (!advance) return currentType;
 
         MineType nextType = getNextType(mine);
         if (nextType == null) return currentType;
 
         mine.setTypeName(nextType.getId());
         mine.setDisplayName(nextType.getDisplayName());
+        // Decide right away what comes after this reset, so scoreboards can show it.
+        mine.setNextTypeName(null);
+        getNextType(mine);
         saveMine(mine);
         return nextType;
     }
 
-    /** Returns the type that will be selected on the next reset without changing the mine. */
+    /**
+     * Returns the type the next reset will apply, without changing the mine's current type.
+     * In RANDOM mode (default) the type is rolled once, remembered and persisted, so what players
+     * see on the scoreboard is exactly what spawns.
+     */
     public MineType getNextType(Mine mine) {
         if (!plugin.getConfig().getBoolean("mine-type-progression.enabled", true)) return null;
 
-        MineType currentType = plugin.getMineTypes().getType(mine.getTypeName());
-        if (currentType == null) return null;
+        synchronized (mine) {
+            String pending = mine.getNextTypeName();
+            if (pending != null) {
+                MineType type = plugin.getMineTypes().getType(pending);
+                if (type != null) return type;
+            }
 
+            MineType rolled = rollNextType(mine);
+            mine.setNextTypeName(rolled == null ? null : rolled.getId());
+            return rolled;
+        }
+    }
+
+    private MineType rollNextType(Mine mine) {
+        String mode = plugin.getConfig().getString("mine-type-progression.mode", "RANDOM");
+        if ("SEQUENTIAL".equalsIgnoreCase(mode)) {
+            return nextSequentialType(mine);
+        }
+
+        Map<String, Double> chances = plugin.getMineTypes().getChances();
+        String picked = null;
+        if (!plugin.getConfig().getBoolean("mine-type-progression.allow-repeat", true)) {
+            Map<String, Double> others = new LinkedHashMap<>(chances);
+            others.remove(mine.getTypeName());
+            picked = MineTypeSelector.pick(others, ThreadLocalRandom.current());
+        }
+        if (picked == null) {
+            picked = MineTypeSelector.pick(chances, ThreadLocalRandom.current());
+        }
+        return picked == null ? null : plugin.getMineTypes().getType(picked);
+    }
+
+    private MineType nextSequentialType(Mine mine) {
         List<String> typeIds = new ArrayList<>(plugin.getMineTypes().getTypeIds());
         if (typeIds.size() < 2) return null;
 
@@ -330,9 +386,7 @@ public final class MineManager {
             if (!plugin.getConfig().getBoolean("mine-type-progression.loop", true)) return null;
             nextIndex = 0;
         }
-
-        String nextTypeId = typeIds.get(nextIndex);
-        return nextTypeId.equals(mine.getTypeName()) ? null : plugin.getMineTypes().getType(nextTypeId);
+        return plugin.getMineTypes().getType(typeIds.get(nextIndex));
     }
 
     /** Returns the enabled mine whose scheduled reset is closest. */
@@ -370,6 +424,33 @@ public final class MineManager {
             MineRegion region = mine.getRegion();
             if (region != null && mine.getWorldName().equals(location.getWorld().getName())
                     && region.contains(x, y, z)) {
+                return mine;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds the mine a player is "in" for scoreboards and placeholders: a mine whose exact blocks
+     * contain the player, otherwise one whose area (plus a margin around and above it) does.
+     * Players usually stand on top of or beside the mine rather than inside solid blocks.
+     */
+    public Mine getMineForPlayer(Location location) {
+        if (location == null || location.getWorld() == null) return null;
+        Mine exact = getMineAt(location);
+        if (exact != null) return exact;
+
+        int horizontal = Math.max(0, plugin.getConfig().getInt("current-mine-area.horizontal", 3));
+        int up = Math.max(0, plugin.getConfig().getInt("current-mine-area.up", 6));
+        int down = Math.max(0, plugin.getConfig().getInt("current-mine-area.down", 1));
+        int x = location.getBlockX();
+        int y = location.getBlockY();
+        int z = location.getBlockZ();
+        String worldName = location.getWorld().getName();
+        for (Mine mine : mines.values()) {
+            MineRegion region = mine.getRegion();
+            if (region != null && worldName.equals(mine.getWorldName())
+                    && region.isNear(x, y, z, horizontal, up, down)) {
                 return mine;
             }
         }

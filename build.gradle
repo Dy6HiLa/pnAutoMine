@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'ru.privatenull'
-version = '1.0.2'
+version = '1.1.0'
 
 repositories {
     mavenCentral()
@@ -35,24 +35,30 @@ repositories {
     }
 }
 
+// Compiled against the oldest supported API so the jar also runs on newer servers
+// (1.21.11 and the 26.x line on Java 25). Check source compatibility with a newer API using:
+//   gradlew build -PpaperApiVersion=26.3.build.273-stable -PworldEditVersion=7.4.6
+def worldEditVersion = (project.findProperty('worldEditVersion') ?: '7.3.12').toString()
+def paperApiVersion = (project.findProperty('paperApiVersion') ?: '1.21.11-R0.1-SNAPSHOT').toString()
+
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
-    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.12")
-    compileOnly("com.sk89q.worldedit:worldedit-core:7.3.12")
+    compileOnly("io.papermc.paper:paper-api:${paperApiVersion}")
+    compileOnly("com.sk89q.worldedit:worldedit-bukkit:${worldEditVersion}")
+    compileOnly("com.sk89q.worldedit:worldedit-core:${worldEditVersion}")
     compileOnly("de.oliver:FancyHolograms:2.10.0")
     compileOnly("com.github.decentsoftware-eu.decentholograms:plugin:2.10.1")
     compileOnly("me.clip:placeholderapi:2.11.6")
     implementation("ru.privatenull:pnLibrary:1.0.0")
     implementation("net.kyori:adventure-text-minimessage:4.17.0")
     implementation("net.kyori:adventure-text-serializer-legacy:4.17.0")
-    testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    testImplementation("io.papermc.paper:paper-api:${paperApiVersion}")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks {
     runServer {
-        minecraftVersion("1.21")
+        minecraftVersion("1.21.11")
     }
 
     shadowJar {
@@ -94,7 +100,7 @@ tasks.withType(Test).configureEach {
 }
 
 configurations.configureEach {
-    attributes.attribute(org.gradle.api.attributes.java.TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+    attributes.attribute(org.gradle.api.attributes.java.TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
 }
 
 processResources {
